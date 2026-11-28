@@ -8,8 +8,8 @@
     }
   },
   "roku": {
-    "ver": "1.6.1",
-    "zip": "roku/NxTvLib-1.6.1.zip"
+    "ver": "1.6.2",
+    "zip": "roku/NxTvLib-1.6.2.zip"
   },
-  "notes": "Roku mais rápido: ordem das sagas só ao abrir a categoria"
+  "notes": "Roku mais rápido e atualização do Roku corrigida"
 }
