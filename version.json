@@ -8,8 +8,9 @@
     }
   },
   "roku": {
-    "ver": "1.6.0",
-    "zip": "roku/NxTvLib.zip"
+    "ver": "1.6.1",
+    "zip": "roku/NxTvLib.zip",
+    "zipAbs": "https://raw.githubusercontent.com/Nxiptvideo/nxtv/main/roku/NxTvLib.zip?v=1.6.1"
   },
-  "notes": "Nova aba Universo Marvel: filmes, séries e curtas da Marvel na ordem cronológica"
+  "notes": "Roku mais rápido: ordem das sagas só ao abrir a categoria"
 }
