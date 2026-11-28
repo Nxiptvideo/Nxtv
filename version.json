@@ -1,6 +1,6 @@
 {
   "web": {
-    "ver": "5.5.0",
+    "ver": "5.6.0",
     "files": {
       "js": "web/app.js",
       "css": "web/style.css",
@@ -8,8 +8,8 @@
     }
   },
   "roku": {
-    "ver": "1.6.2",
-    "zip": "roku/NxTvLib-1.6.2.zip"
+    "ver": "1.7.0",
+    "zip": "roku/NxTvLib-1.7.0.zip"
   },
-  "notes": "Roku mais rápido e atualização do Roku corrigida"
+  "notes": "Eventos: nova aba Lutas com todas as lutas do dia (UFC e PFL)"
 }

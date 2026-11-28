@@ -9,7 +9,7 @@
     PLAYPAUSE: 10252, PLAY: 415, PAUSE: 19, FF: 417, RW: 412, DONE: 65376, CANCEL: 65385, PGUP: 33, PGDN: 34, MENU: 1082 };
   window.NX_APP_OK = true;
   var ANDROID = !!window.NxAndroid || /android=1/.test(location.search);
-  var APP_VER = '5.5.0';
+  var APP_VER = '5.6.0';
   var UPD_BASE = 'https://raw.githubusercontent.com/Nxiptvideo/nxtv/main/';
   function bridge(fn) { try { if (window.NxAndroid && NxAndroid[fn]) NxAndroid[fn](); } catch (e) {} }
   function focusIn(el) { el.focus(); if (ANDROID) bridge('showKeyboard'); }
@@ -1911,9 +1911,12 @@
     ['soccer', 'eng.1', 'Premier League'], ['soccer', 'esp.1', 'LaLiga'], ['soccer', 'ita.1', 'Série A Italiana'], ['soccer', 'ger.1', 'Bundesliga'],
     ['soccer', 'fra.1', 'Ligue 1'], ['soccer', 'por.1', 'Liga Portugal'], ['soccer', 'arg.1', 'Argentino'], ['soccer', 'ksa.1', 'Liga Saudita'],
     ['soccer', 'usa.1', 'MLS'], ['soccer', 'eng.fa', 'Copa da Inglaterra'], ['soccer', 'esp.copa_del_rey', 'Copa do Rei'],
-    ['mma', 'ufc', 'UFC'], ['basketball', 'nba', 'NBA'], ['football', 'nfl', 'NFL'], ['racing', 'f1', 'Fórmula 1']
+    ['mma', 'ufc', 'UFC'], ['mma', 'pfl', 'PFL'], ['basketball', 'nba', 'NBA'], ['football', 'nfl', 'NFL'], ['racing', 'f1', 'Fórmula 1']
   ];
   var EV_SPORT = { soccer: 'Futebol', mma: 'Lutas', basketball: 'Basquete', football: 'Futebol americano', racing: 'Fórmula 1' };
+  // categorias de peso das lutas (ESPN em inglês)
+  var EV_WEIGHT = { strawweight: 'Peso-palha', flyweight: 'Peso-mosca', bantamweight: 'Peso-galo', featherweight: 'Peso-pena', lightweight: 'Peso-leve',
+    welterweight: 'Peso-meio-médio', middleweight: 'Peso-médio', 'light heavyweight': 'Peso-meio-pesado', heavyweight: 'Peso-pesado', catchweight: 'Peso-casado', openweight: 'Peso livre' };
   var F1_SESS = { FP1: 'Treino livre 1', FP2: 'Treino livre 2', FP3: 'Treino livre 3', Qual: 'Classificação', Race: 'Corrida', SS: 'Sprint classificação', Sprint: 'Corrida sprint', SQ: 'Sprint classificação' };
   var Ev = {
     list: [], groups: [{ name: 'Todos', kind: 'event', items: null }], day: '', at: 0, loading: false, err: false, timer: null,
@@ -1954,9 +1957,10 @@
         var keep = {};
         for (var o = 0; o < Ev.list.length; o++) if (Ev.list[o].ch) keep[Ev.list[o].league + Ev.list[o].t + (Ev.list[o].home || Ev.list[o].title)] = Ev.list[o].ch;
         for (var r = 0; r < res.length; r++) { var kk = res[r].league + res[r].t + (res[r].home || res[r].title); if (keep[kk]) res[r].ch = keep[kk]; }
-        var fresh = Ev.scanAt && now() - Ev.scanAt < 30 * 60000 && Ev.scanned && Ev.scanned.length === res.length;
-        Ev.list = res; Ev.build();
-        if (!fresh) { Ev.scanning = false; Ev.scan(); } else Ev.scanned = res;
+        var ncard = 0; for (var r2 = 0; r2 < res.length; r2++) if (!res[r2].bout) ncard++;
+        var fresh = Ev.scanAt && now() - Ev.scanAt < 30 * 60000 && Ev.scanned && Ev.scanned.length === ncard;
+        Ev.list = res; Ev.syncBouts(); Ev.build();
+        if (!fresh) { Ev.scanning = false; Ev.scan(); }
         clearTimeout(Ev.timer);
         // com jogo ao vivo o placar se atualiza a cada 2 minutos enquanto a aba está aberta
         var live = false; for (var i = 0; i < res.length; i++) if (res[i].state === 'in') live = true;
@@ -1987,9 +1991,11 @@
           if (!today1 && !Ev.isToday(e.date, today)) continue;
           var f = main && main.competitors ? main.competitors : [];
           var a1 = f[0] && f[0].athlete ? f[0].athlete : {}, a2 = f[1] && f[1].athlete ? f[1].athlete : {};
-          out.push(Ev.mk(base, { t: +new Date(first ? first.date : e.date), title: e.name, home: a1.displayName || '', away: a2.displayName || '',
+          var card = Ev.mk(base, { t: +new Date(first ? first.date : e.date), title: e.name, home: a1.displayName || '', away: a2.displayName || '',
             hlogo: a1.flag ? a1.flag.href : '', alogo: a2.flag ? a2.flag.href : '', state: st.state, detail: st.shortDetail || '',
-            sub: main ? 'Luta principal ' + Ev.hm(+new Date(main.date)) + ' · ' + cps.length + ' lutas' : '', q: 'UFC' }));
+            sub: main ? 'Luta principal ' + Ev.hm(+new Date(main.date)) + ' · ' + cps.length + ' lutas' : '', q: L[2] });
+          out.push(card);
+          Ev.bouts(e, cps, card, base, out);
           continue;
         }
         if (!Ev.isToday(e.date, today)) continue;
@@ -2003,12 +2009,44 @@
           venue: cp.venue ? cp.venue.fullName : '', q: ht.shortDisplayName || ht.displayName || '' }));
       }
     },
+    // cada luta do card vira um item da aba "Lutas" (preliminares primeiro, luta principal por último)
+    bouts: function (e, cps, card, base, out) {
+      var tms = [], k, tk;
+      for (k = 0; k < cps.length; k++) { tk = +new Date(cps[k].date); if (!isNaN(tk) && tms.indexOf(tk) < 0) tms.push(tk); }
+      tms.sort(function (x, y) { return x - y; });
+      for (k = 0; k < cps.length; k++) {
+        var cp = cps[k], fs = cp.competitors || [], b1 = fs[0] || {}, b2 = fs[1] || {}, x1 = b1.athlete || {}, x2 = b2.athlete || {};
+        if (!x1.displayName || !x2.displayName) continue;
+        var sk = (cp.status && cp.status.type) || {}, tb = +new Date(cp.date);
+        if (isNaN(tb)) tb = card.t;
+        var pi = tms.indexOf(tb), seg = pi === tms.length - 1 ? 'Card principal' : (tms.length > 2 && pi === 0 ? 'Preliminares iniciais' : 'Preliminares');
+        var pos = k === cps.length - 1 ? 'Luta principal' : (k === cps.length - 2 && cps.length > 2 ? 'Co-luta principal' : '');
+        out.push(Ev.mk(base, { bout: true, card: card, t: tb, ord: 1000 + k, title: e.name, home: x1.displayName, away: x2.displayName,
+          hlogo: x1.flag ? x1.flag.href : '', alogo: x2.flag ? x2.flag.href : '', hrec: Ev.rec(b1), arec: Ev.rec(b2),
+          win: sk.state !== 'post' ? '' : b1.winner ? x1.displayName : (b2.winner ? x2.displayName : ''), wc: Ev.weight(cp.type && cp.type.abbreviation), seg: seg, pos: pos,
+          state: sk.state || card.state, detail: sk.shortDetail || '', q: card.q }));
+      }
+    },
+    rec: function (b) { return b.records && b.records[0] && b.records[0].summary ? b.records[0].summary : ''; },
+    weight: function (w) {
+      if (!w) return '';
+      var n = String(w).toLowerCase(), fem = /women/.test(n);
+      n = trim(n.replace(/women'?s/, '').replace(/\s+/g, ' '));
+      return (EV_WEIGHT[n] || w) + (fem ? ' feminino' : '');
+    },
+    lastName: function (n) { var p = String(n || '').split(' '); return p[p.length - 1]; },
+    // a luta usa os canais encontrados para o card dela
+    syncBouts: function () {
+      for (var i = 0; i < Ev.list.length; i++) { var b = Ev.list[i]; if (b.bout && b.card) { b.ch = b.card.ch; b.weak = b.card.weak; } }
+    },
     f1Name: function (n) { return (n || 'Fórmula 1').replace(/^.*?(\w+(?: \w+)?) Grand Prix$/i, 'GP $1').replace(/Grand Prix/i, 'GP'); },
     mk: function (base, o) { for (var k in base) if (o[k] === undefined) o[k] = base[k]; return o; },
     build: function () {
-      var all = [], live = [], byL = {}, order = [], i, e;
+      var all = [], live = [], fights = [], byL = {}, order = [], i, e;
       for (i = 0; i < Ev.list.length; i++) {
-        e = Ev.list[i]; all.push(i); if (e.state === 'in') live.push(i);
+        e = Ev.list[i];
+        if (e.bout) { fights.push(i); continue; }
+        all.push(i); if (e.state === 'in') live.push(i);
         if (!byL[e.league]) { byL[e.league] = []; order.push(e.league); }
         byL[e.league].push(i);
       }
@@ -2017,12 +2055,18 @@
       order.sort(function (a, b) { return rank[a] - rank[b]; });
       var g = [{ name: 'Todos', kind: 'event', items: all }];
       if (live.length) g.push({ name: 'Ao vivo agora', kind: 'event', items: live });
+      g.push({ name: fights.length ? 'Lutas (' + fights.length + ')' : 'Lutas', kind: 'event', items: fights }); // sempre aparece; vazia = sem lutas hoje
       for (i = 0; i < order.length; i++) g.push({ name: order[i], kind: 'event', items: byL[order[i]] });
       Ev.groups = g;
       var p = S.pos.events; if (p.c >= g.length) p.c = 0; if (p.i >= g[p.c].items.length) p.i = Math.max(0, g[p.c].items.length - 1);
     },
     msg: function () { return Ev.err ? 'Não foi possível buscar os eventos. Verifique a internet e entre na aba de novo.' : 'Nenhum evento encontrado para hoje.'; },
     status: function (e) {
+      if (e.bout) {
+        if (e.state === 'in') return '<span class="evs live">' + esc(e.detail && e.detail.length < 12 ? e.detail : 'AO VIVO') + '</span>';
+        if (e.state === 'post') return '<span class="evs end">' + (e.win ? esc(Ev.lastName(e.win)) : 'Fim') + '</span>';
+        return '';
+      }
       var sc = e.hs !== undefined && e.home ? esc(e.hs + 'x' + e.as) : '';
       if (e.state === 'in') return '<span class="evs live">' + (sc ? sc + ' ' : '') + esc(e.detail && e.detail.length < 9 ? e.detail : 'AO VIVO') + '</span>';
       if (e.state === 'post') return '<span class="evs end">' + (sc ? sc + ' ' : '') + 'Fim</span>';
@@ -2033,6 +2077,7 @@
       if (e.home && e.away) h += '<img class="cr" src="' + esc(Ev.small(e.hlogo, 80)) + '" onerror="this.style.visibility=\'hidden\'"><span class="t">' + esc(e.home) + ' <b class="vs">x</b> ' + esc(e.away) + '</span><img class="cr" src="' + esc(Ev.small(e.alogo, 80)) + '" onerror="this.style.visibility=\'hidden\'">';
       else h += '<img class="cr" src="' + esc(Ev.small(e.llogo, 80)) + '" onerror="this.style.visibility=\'hidden\'"><span class="t">' + esc(e.title + (e.sub ? ' · ' + e.sub : '')) + '</span>';
       var cn = Ev.chName(e, 34);
+      if (e.bout) { var bp = []; if (e.pos || e.seg) bp.push(e.pos || e.seg); if (e.wc) bp.push(e.wc); if (cn) bp.push(cn); cn = bp.join(' · '); }
       if (cn) h = h.replace('<span class="t">', '<span class="t two"><span class="tl">').replace(/<\/span>(<img class="cr"[^>]*>)?$/, function (m0, img) { return '</span><span class="ts">' + esc(cn) + '</span></span>' + (img || ''); });
       return h + Ev.status(e);
     },
@@ -2041,7 +2086,7 @@
       if (!e) { $('event-panel').innerHTML = '<div class="ev-empty">' + (Ev.loading ? 'Carregando os jogos de hoje...' : 'Escolha um evento') + '</div>'; return; }
       h += '<div class="ev-lg"><img src="' + esc(Ev.small(e.llogo, 64)) + '" onerror="this.style.display=\'none\'"><span>' + esc(e.league) + '</span></div>';
       if (e.home && e.away) {
-        var sc = e.state === 'pre' ? '<div class="ev-time">' + Ev.hm(e.t) + '</div>' : '<div class="ev-score">' + esc((e.hs !== undefined ? e.hs : '') + ' x ' + (e.as !== undefined ? e.as : '')) + '</div>';
+        var sc = e.state === 'pre' || e.bout ? '<div class="ev-time">' + Ev.hm(e.t) + '</div>' : '<div class="ev-score">' + esc((e.hs !== undefined ? e.hs : '') + ' x ' + (e.as !== undefined ? e.as : '')) + '</div>';
         h += '<div class="ev-match"><div class="ev-tm"><img src="' + esc(Ev.small(e.hlogo, 200)) + '" onerror="this.style.visibility=\'hidden\'"><div>' + esc(e.home) + '</div></div>' + sc +
           '<div class="ev-tm"><img src="' + esc(Ev.small(e.alogo, 200)) + '" onerror="this.style.visibility=\'hidden\'"><div>' + esc(e.away) + '</div></div></div>';
         if (e.title) h += '<div class="ev-title">' + esc(e.title) + '</div>';
@@ -2049,7 +2094,11 @@
         h += '<div class="ev-big"><img src="' + esc(Ev.small(e.llogo, 200)) + '" onerror="this.style.visibility=\'hidden\'"></div><div class="ev-title">' + esc(e.title) + '</div><div class="ev-time">' + Ev.hm(e.t) + '</div>';
       }
       var st = e.state === 'in' ? '<span class="evs live">AO VIVO · ' + esc(e.detail) + '</span>' : e.state === 'post' ? 'Encerrado' : 'Começa às ' + Ev.hm(e.t);
-      h += '<div class="ev-info">' + st + (e.sub ? '<br>' + esc(e.sub) : '') + (e.venue ? '<br>' + esc(e.venue) : '') + '</div>';
+      if (e.bout) {
+        st = e.state === 'in' ? '<span class="evs live">AO VIVO' + (e.detail ? ' · ' + esc(e.detail) : '') + '</span>' : e.state === 'post' ? (e.win ? '<b>Vencedor: ' + esc(e.win) + '</b>' : 'Encerrada') : 'Começa por volta das ' + Ev.hm(e.t);
+        var bl = [e.pos, e.wc, e.seg]; var bt = []; for (var bi = 0; bi < bl.length; bi++) if (bl[bi]) bt.push(bl[bi]);
+        h += '<div class="ev-info">' + st + '<br>' + esc(bt.join(' · ')) + (e.hrec || e.arec ? '<br>Cartel: ' + esc((e.hrec || '-') + '  x  ' + (e.arec || '-')) : '') + '</div>';
+      } else h += '<div class="ev-info">' + st + (e.sub ? '<br>' + esc(e.sub) : '') + (e.venue ? '<br>' + esc(e.venue) : '') + '</div>';
       var where;
       if (e.ch && e.ch.length) {
         var nms = []; for (var w = 0; w < e.ch.length && nms.length < 3; w++) if (nms.indexOf(S.ch[e.ch[w]].name) < 0) nms.push(S.ch[e.ch[w]].name);
@@ -2073,7 +2122,7 @@
       'ac milan': ['milan'], 'sevilla': ['sevilha'], 'barcelona': ['barca'], 'juventus': ['juve'], 'tottenham hotspur': ['tottenham'], 'wolverhampton wanderers': ['wolves', 'wolverhampton'],
       'borussia dortmund': ['dortmund'], 'bayer leverkusen': ['leverkusen'], 'sporting cp': ['sporting'], 'benfica': ['benfica'], 'porto': ['fc porto'] },
     // palavras do campeonato na programação (usadas só quando o título não tem os times)
-    LG: { 'NFL': ['nfl', 'futebol americano'], 'NBA': ['nba'], 'UFC': ['ufc'], 'Fórmula 1': ['formula 1', 'f1', 'formula1', 'grande premio'],
+    LG: { 'NFL': ['nfl', 'futebol americano'], 'NBA': ['nba'], 'UFC': ['ufc'], 'PFL': ['pfl'], 'Fórmula 1': ['formula 1', 'f1', 'formula1', 'grande premio'],
       'Brasileirão Série A': ['brasileirao', 'campeonato brasileiro', 'serie a'], 'Brasileirão Série B': ['serie b', 'brasileirao serie b'], 'Copa do Brasil': ['copa do brasil'],
       'Paulistão': ['paulistao', 'campeonato paulista'], 'Carioca': ['carioca', 'cariocao'], 'Mineiro': ['mineiro'], 'Gauchão': ['gauchao'],
       'Libertadores': ['libertadores'], 'Sul-Americana': ['sul americana', 'sudamericana'], 'Recopa': ['recopa'], 'Eliminatórias': ['eliminatorias'],
@@ -2134,7 +2183,8 @@
     scan: function () {
       if (Ev.scanning || !S.ch.length || !Ev.list.length) return;
       var cr = epgCreds(), lv = allLive() ? allLive().items : [], i, j, c, e;
-      var list = Ev.list, sc = [], byKey = {}, cand = [];
+      var list = [], sc = [], byKey = {}, cand = [];
+      for (j = 0; j < Ev.list.length; j++) if (!Ev.list[j].bout) list.push(Ev.list[j]); // as lutas usam o canal do card
       for (j = 0; j < list.length; j++) sc.push({});
       for (i = 0; i < lv.length; i++) {
         c = S.ch[lv[i]]; if (c.adult) continue;
@@ -2164,6 +2214,7 @@
           if (best === 1 && out.length > 6) out.length = 6;
           list[j2].ch = out;
         }
+        Ev.syncBouts();
         if (S.sec === 'events' && S.mode === 'main') renderAll();
       }
       function done() {
